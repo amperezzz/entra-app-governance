@@ -1,0 +1,73 @@
+name: scheduled-scan
+
+# Weekly scan of the real tenant. Signs in with OIDC (no stored secret) as
+# the read-only scanner app created by scripts/setup-scanner-app.sh.
+#
+# Reports are always redacted: artifacts on a public repo can be downloaded
+# by other GitHub users, so tenant IDs, app IDs and UPNs are replaced.
+
+on:
+  schedule:
+    - cron: "23 15 * * 1" # Mondays 15:23 UTC (7:23 AM Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    if: vars.AZURE_CLIENT_ID != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: install
+        run: pip install .
+
+      - name: azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: scan
+        id: scan
+        run: |
+          set +e
+          entra-app-governance --redact -o report --fail-on high
+          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+
+      - name: job summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("report/report.json"))
+          print(f"## Entra app governance: {r['tenant']}\n")
+          print("| Severity | Count |\n|---|---|")
+          for sev, n in r["summary"].items():
+              print(f"| {sev} | {n} |")
+          print("\n| Severity | Check | App | Finding |\n|---|---|---|---|")
+          for f in r["findings"][:25]:
+              print(f"| {f['severity']} | {f['check_id']} | {f['app']} | {f['title']} |")
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-governance-report
+          path: report/
+          retention-days: 14
+
+      - name: fail on high or critical findings
+        if: steps.scan.outputs.exitcode == '2'
+        run: |
+          echo "::warning::High or critical app findings. See the job summary and report artifact."
+          exit 1
