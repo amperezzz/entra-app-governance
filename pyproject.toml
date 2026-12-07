@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "entra-app-governance"
+version = "0.1.0"
+description = "Inventory Entra ID app registrations and enterprise apps and flag risky permissions, credentials and configuration."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Andrew Perez" }]
+requires-python = ">=3.10"
+dependencies = [
+  "azure-identity>=1.15",
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+entra-app-governance = "appgov.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"] # asserts are fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"src/appgov/sample.py" = ["E501"]
+"src/appgov/report.py" = ["E501"] # inline HTML/CSS template
+"tests/*" = ["S106"]          # fake tokens in test doubles
